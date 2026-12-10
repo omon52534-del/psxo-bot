@@ -18,7 +18,7 @@ DB_PATH = "pets.db"
 def db_init():
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
-    cur.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, gems INTEGER DEFAULT 500, location TEXT DEFAULT 'loc_spawn')")
+    cur.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, gems INTEGER DEFAULT 100, location TEXT DEFAULT 'loc_spawn')")
     cur.execute("CREATE TABLE IF NOT EXISTS pets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, pet_name TEXT, rarity TEXT, UNIQUE(user_id, pet_name))")
     cur.execute("CREATE TABLE IF NOT EXISTS deck (user_id INTEGER, slot INTEGER, pet_name TEXT, rarity TEXT, PRIMARY KEY (user_id, slot))")
     conn.commit()
@@ -32,7 +32,7 @@ def get_user(user_id):
     if row is None:
         cur.execute("INSERT INTO users (user_id) VALUES (?)", (user_id,))
         conn.commit()
-        gems, loc = 500, "loc_spawn"
+        gems, loc = 100, "loc_spawn"
     else:
         gems, loc = row[0], row[1]
     conn.close()
@@ -80,41 +80,141 @@ def get_pets(user_id):
     conn.close()
     return rows
 
-RARITY_ORDER = ["Secret", "Exclusive", "Mythical", "Legendary", "Epic", "Rare", "Basic"]
+# ================= РЕДКОСТИ, ЦВЕТА И СТАТЫ =================
+RARITY_ORDER = ["Secret", "Huge", "Mythical", "Legendary", "Epic", "Rare", "Common"]
 
-# ================= БАЗОВЫЕ СТАТЫ =================
-STATS = {
-    "Basic": {"hp": 100, "atk": 20},
-    "Rare": {"hp": 200, "atk": 40},
-    "Epic": {"hp": 350, "atk": 70},
-    "Legendary": {"hp": 500, "atk": 100},
-    "Mythical": {"hp": 700, "atk": 150},
-    "Exclusive": {"hp": 1000, "atk": 200},
-    "Secret": {"hp": 1500, "atk": 300}
+# Цветные шары вместо эмодзи
+RARITY_BALL = {
+    "Common": "🟢",
+    "Rare": "🔵",
+    "Epic": "🟣",
+    "Legendary": "🟡",
+    "Mythical": "🔴",
+    "Huge": "💖",
+    "Secret": "⚫"
 }
 
-# ================= ЭФФЕКТЫ АТАК =================
+STATS = {
+    "Common": {"hp": 100, "atk": 15},
+    "Rare": {"hp": 300, "atk": 35},
+    "Epic": {"hp": 800, "atk": 80},
+    "Legendary": {"hp": 2000, "atk": 200},
+    "Mythical": {"hp": 5000, "atk": 500},
+    "Huge": {"hp": 15000, "atk": 1500},
+    "Secret": {"hp": 50000, "atk": 5000}
+}
+
 EFFECTS = {
-    "Basic": "Без эффекта",
-    "Rare": "Яд 🧪",               # Наносит урон каждый ход
-    "Epic": "Сплэш 💦",            # Урон по всем (упрощено: просто x1.5 к урону)
-    "Legendary": "Поджог 🔥",      # Поджигает, наносит сильный урон
-    "Mythical": "Кровотечение 🩸", # Урон, который нельзя вылечить
-    "Exclusive": "Оглушение ⚡",   # Пропуск хода врага
-    "Secret": "Казнь 💀"           # Мгновенное убийство (шанс 5%)
+    "Common": "Без эффекта",
+    "Rare": "Яд 🧪",
+    "Epic": "Сплэш 💦",
+    "Legendary": "Поджог 🔥",
+    "Mythical": "Кровотечение 🩸",
+    "Huge": "Оглушение ⚡",
+    "Secret": "Казнь 💀"
 }
 
 def get_pet_stats(pet_name, rarity):
-    base = STATS.get(rarity, {"hp": 100, "atk": 20}).copy()
-    if "Zombie" in pet_name:
-        base["hp"] = int(base["hp"] * 1.5)
+    base = STATS.get(rarity, STATS["Common"]).copy()
+    if "Zombie" in pet_name or "Cyborg" in pet_name:
+        base["hp"] = int(base["hp"] * 1.2)
         base["atk"] = int(base["atk"] * 1.2)
     return base
 
 def get_pet_effect(rarity):
     return EFFECTS.get(rarity, "Без эффекта")
 
-# ================= ЛОГИКА БОЯ =================
+# ================= СЛОЖНОСТИ =================
+DIFFICULTIES = {
+    "easy": {"name": "🟢 Easy", "stat_mult": 0.5, "reward": 20},
+    "medium": {"name": "🟡 Medium", "stat_mult": 1.0, "reward": 60},
+    "hard": {"name": "🟠 Hard", "stat_mult": 1.8, "reward": 150},
+    "insane": {"name": "🔴 Insane", "stat_mult": 3.0, "reward": 350},
+    "crazy": {"name": "💀 Crazy", "stat_mult": 5.0, "reward": 800}
+}
+
+# ================= ЛОКАЦИИ =================
+LOCATIONS = {
+    "loc_spawn": {
+        "name": "🏠 Spawn",
+        "zombies": [("🧟 Zombie Cat", "Common"), ("🧟 Zombie Dog", "Common"), ("🧟 Zombie Bunny", "Rare")],
+        "huges": [("💖 Huge Spawn Cat", "Huge")]
+    },
+    "loc_fantasy": {
+        "name": "🧚 Fantasy World",
+        "zombies": [("🧟 Zombie Wizard", "Rare"), ("🧟 Zombie Unicorn", "Epic"), ("🧟 Zombie Dragon", "Epic")],
+        "huges": [("💖 Huge Dragon", "Huge"), ("💖 Huge Unicorn", "Huge")]
+    },
+    "loc_tech": {
+        "name": "🤖 Tech World",
+        "zombies": [("🤖 Cyborg Dog", "Rare"), ("🤖 Mecha Bat", "Epic"), ("🤖 Cyber Turtle", "Epic"), ("🧟 Zombie Cyborg", "Legendary")],
+        "huges": [("💖 Huge Computer Cat", "Huge"), ("💖 Huge Mecha Dog", "Huge")]
+    },
+    "loc_ocean": {
+        "name": "🌊 Axolotl Ocean",
+        "zombies": [("🧟 Zombie Axolotl", "Rare"), ("🧟 Zombie Turtle", "Epic"), ("🧟 Zombie Shark", "Legendary")],
+        "huges": [("💖 Huge Axolotl", "Huge"), ("💖 Huge Shark", "Huge")]
+    },
+    "loc_pixel": {
+        "name": "👾 Pixel World",
+        "zombies": [("👾 Zombie Slime", "Epic"), ("👾 Zombie Glitch", "Legendary"), ("👾 Zombie Error", "Mythical")],
+        "huges": [("💖 Huge Pixel Cat", "Huge"), ("💖 Huge Glitch", "Huge")]
+    }
+}
+
+# ================= ЯЙЦА (СУНДУКИ) =================
+CHESTS = {
+    "cracked": {
+        "name": "🥚 Cracked Egg",
+        "cost": 50,
+        "pets": [
+            ("🐱 Cat", "Common", 1.2),
+            ("🐶 Dog", "Common", 2.5),
+            ("🐰 Bunny", "Common", 5.0),
+            ("🦊 Fox", "Rare", 20.0),
+            ("🐉 Baby Dragon", "Epic", 150.0),
+            ("👑 Golden Cat", "Legendary", 10000.0)
+        ]
+    },
+    "geode": {
+        "name": "💎 Geode Egg",
+        "cost": 500,
+        "pets": [
+            ("🦇 Basic Bat", "Common", 1.5),
+            ("🦎 Gecko", "Rare", 5.0),
+            ("🐢 Turtle", "Rare", 15.0),
+            ("🦅 Eagle", "Epic", 80.0),
+            ("🌟 Immortuus", "Legendary", 5000.0),
+            ("🔥 Mythic Dragon", "Mythical", 100000.0)
+        ]
+    },
+    "exclusive": {
+        "name": "🎁 Exclusive Egg",
+        "cost": 5000,
+        "pets": [
+            ("🐾 Exclusive Cat", "Rare", 2.0),
+            ("🐕 Exclusive Dog", "Epic", 15.0),
+            ("🦄 Huge Unicorn", "Legendary", 200.0),
+            ("🐲 Mythical Dragon", "Mythical", 2500.0),
+            ("👑 Titanic Pet", "Huge", 50000.0),
+            ("💀 Secret Reaper", "Secret", 1000000.0)
+        ]
+    }
+}
+
+def roll_pet(chest_key):
+    pets = CHESTS[chest_key]["pets"]
+    weights = [1.0 / p[2] for p in pets]
+    total_weight = sum(weights)
+    r = random.uniform(0, total_weight)
+    cumulative = 0
+    for i, (name, rarity, chance) in enumerate(pets):
+        cumulative += weights[i]
+        if r <= cumulative:
+            return name, rarity
+    return pets[-1][0], pets[-1][1]
+
+# ================= КОЛОДА =================
 def auto_build_deck(user_id, slots=4):
     pets = get_pets(user_id)
     if not pets:
@@ -138,53 +238,24 @@ def get_deck(user_id):
     conn.close()
     return rows
 
-CHESTS = {
-    "cracked": {"name": "🥚 Cracked Egg", "cost": 0, "pets": [("🐱 Cat", "Basic", 40.0), ("🐶 Dog", "Basic", 30.0), ("🐰 Bunny", "Basic", 20.0), ("🦊 Fox", "Rare", 8.0), ("🐉 Baby Dragon", "Epic", 1.8), ("👑 Golden Cat", "Legendary", 0.2)]},
-    "geode": {"name": "💎 Geode Egg", "cost": 200, "pets": [("🦇 Basic Bat", "Basic", 50.0), ("🦎 Gecko", "Rare", 30.0), ("🐢 Turtle", "Epic", 15.0), ("🦅 Eagle", "Epic", 4.0), ("🌟 Immortuus", "Legendary", 0.9), ("🔥 Mythic Dragon", "Mythical", 0.1)]},
-    "exclusive": {"name": "🎁 Exclusive Egg", "cost": 800, "pets": [("🐾 Exclusive Cat", "Exclusive", 60.0), ("🐕 Exclusive Dog", "Exclusive", 25.0), ("🦄 Huge Unicorn", "Exclusive", 10.0), ("🐲 Huge Dragon", "Exclusive", 4.0), ("👑 Titanic Pet", "Exclusive", 0.99), ("💀 Secret Reaper", "Secret", 0.01)]},
-}
-
-RARITY_EMOJI = {"Basic": "⚪", "Rare": "🔵", "Epic": "🟣", "Legendary": "🟡", "Mythical": "🔴", "Exclusive": "🟠", "Secret": "⚫"}
-
-LOCATIONS = {
-    "loc_spawn": {"name": "🏠 Spawn", "zombie_chance": 0.3},
-    "loc_fantasy": {"name": "🧚 Fantasy World", "zombie_chance": 0.5},
-    "loc_tech": {"name": "🤖 Tech World", "zombie_chance": 0.7},
-    "loc_ocean": {"name": "🌊 Axolotl Ocean", "zombie_chance": 0.6},
-    "loc_pixel": {"name": "👾 Pixel World", "zombie_chance": 0.8}
-}
-
-ZOMBIE_POOL = [
-    ("🧟 Zombie Cat", "Basic"),
-    ("🧟 Zombie Dog", "Basic"),
-    ("🧟 Zombie Fox", "Rare"),
-    ("🧟 Zombie Turtle", "Rare"),
-    ("🧟 Zombie Dragon", "Epic"),
-    ("🧟 Zombie Knight", "Legendary"),
-    ("🧟 Zombie Titan", "Mythical")
-]
-
-def roll_pet(chest_key):
-    pets = CHESTS[chest_key]["pets"]
-    total = sum(p[2] for p in pets)
-    r = random.uniform(0, total)
-    cumulative = 0
-    for name, rarity, chance in pets:
-        cumulative += chance
-        if r <= cumulative:
-            return name, rarity
-    return pets[-1][0], pets[-1][1]
-
 # ================= КЛАВИАТУРЫ =================
 def main_menu():
     kb = InlineKeyboardBuilder()
     kb.button(text="▶️ Играть", callback_data="play")
-    kb.button(text="🎁 Сундуки", callback_data="chests")
-    kb.button(text="🃏 Авто-колода (4)", callback_data="auto_deck")
+    kb.button(text="🥚 Яйца", callback_data="chests")
+    kb.button(text="🃏 Авто-колода", callback_data="auto_deck")
+    kb.button(text="📖 Индекс", callback_data="index")
     kb.button(text="🎒 Инвентарь", callback_data="inventory")
     kb.button(text="💰 Баланс", callback_data="balance")
-    kb.button(text="ℹ️ О боте", callback_data="about")
     kb.adjust(2, 2, 2)
+    return kb.as_markup()
+
+def chests_menu():
+    kb = InlineKeyboardBuilder()
+    for key, chest in CHESTS.items():
+        kb.button(text=f"{chest['name']} — {chest['cost']} 💎", callback_data=f"view_{key}")
+    kb.button(text="⬅️ Назад", callback_data="back_main")
+    kb.adjust(1)
     return kb.as_markup()
 
 def locations_menu(current_loc):
@@ -196,38 +267,28 @@ def locations_menu(current_loc):
     kb.adjust(1)
     return kb.as_markup()
 
-def game_menu(current_loc):
+def difficulty_menu():
     kb = InlineKeyboardBuilder()
-    kb.button(text="⚔️ Искать зомби-пета", callback_data="hunt_zombie")
-    kb.button(text="🗺 Сменить локацию", callback_data="change_loc")
-    kb.button(text="⬅️ В меню", callback_data="back_main")
-    kb.adjust(1)
-    return kb.as_markup()
-
-def after_game_menu():
-    kb = InlineKeyboardBuilder()
-    kb.button(text="⚔️ Искать ещё", callback_data="hunt_zombie")
+    for key, data in DIFFICULTIES.items():
+        kb.button(text=f"{data['name']} (Награда ~{data['reward']}💎)", callback_data=f"diff_{key}")
     kb.button(text="⬅️ Назад", callback_data="play")
     kb.adjust(1)
     return kb.as_markup()
 
-def chests_menu():
+def after_battle_menu():
     kb = InlineKeyboardBuilder()
-    for key, chest in CHESTS.items():
-        cost = "бесплатно" if chest["cost"] == 0 else f"{chest['cost']} 💎"
-        kb.button(text=f"{chest['name']} — {cost}", callback_data=f"open_{key}")
-    kb.button(text="⬅️ Назад", callback_data="back_main")
+    kb.button(text="⚔️ Искать ещё", callback_data="hunt_zombie")
+    kb.button(text="🏠 В меню", callback_data="back_main")
     kb.adjust(1)
     return kb.as_markup()
 
 # ================= ХЭНДЛЕРЫ =================
-
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     get_user(message.from_user.id)
     await message.answer(
-        "👋 Привет! Это бот в стиле <b>Pet Simulator X</b>.\n\n"
-        "Теперь у петов есть <b>эффекты атак</b> (Яд, Сплэш, Поджог и т.д.)!",
+        "👋 Привет! Это RPG-бот в стиле <b>Pet Simulator X</b>.\n\n"
+        "Собирай петов, изучай Индекс и ищи Хугов в локациях!",
         reply_markup=main_menu(),
         parse_mode="HTML"
     )
@@ -237,19 +298,130 @@ async def cb_back_main(call: CallbackQuery):
     await call.message.edit_text("🏠 Главное меню:", reply_markup=main_menu())
     await call.answer()
 
+# --- ИНДЕКС ---
+@dp.callback_query(F.data == "index")
+async def cb_index(call: CallbackQuery):
+    user_pets = [p[0] for p in get_pets(call.from_user.id)]
+    
+    all_pets = {}
+    for chest in CHESTS.values():
+        for name, rarity, _ in chest["pets"]:
+            all_pets[name] = rarity
+    for loc in LOCATIONS.values():
+        for name, rarity in loc["zombies"]:
+            all_pets[name] = rarity
+        for name, rarity in loc["huges"]:
+            all_pets[name] = rarity
+            
+    grouped = {}
+    for name, rarity in all_pets.items():
+        grouped.setdefault(rarity, []).append(name)
+        
+    text = "📖 <b>Индекс петов</b>\n\n"
+    for rarity in RARITY_ORDER:
+        if rarity in grouped:
+            ball = RARITY_BALL.get(rarity, "❓")
+            text += f"\n{ball} <b>{rarity}</b>:\n"
+            for name in sorted(grouped[rarity]):
+                if name in user_pets:
+                    text += f" ✅ {name}\n"
+                else:
+                    text += f" ❌ {name}\n"
+                    
+    kb = InlineKeyboardBuilder()
+    kb.button(text="⬅️ В меню", callback_data="back_main")
+    await call.message.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+    await call.answer()
+
+# --- ЯЙЦА ---
+@dp.callback_query(F.data == "chests")
+async def cb_chests(call: CallbackQuery):
+    gems, _ = get_user(call.from_user.id)
+    await call.message.edit_text(
+        f"🥚 <b>Яйца</b>\n\n💰 У тебя: <b>{gems}</b> 💎\n\nВыбери яйцо:",
+        reply_markup=chests_menu(), parse_mode="HTML"
+    )
+    await call.answer()
+
+@dp.callback_query(F.data.startswith("view_"))
+async def cb_view_chest(call: CallbackQuery):
+    chest_key = call.data.replace("view_", "")
+    chest = CHESTS[chest_key]
+    
+    text = f"<b>{chest['name']}</b> (Стоимость: {chest['cost']} 💎)\n\n"
+    
+    # Сортируем по редкости (сначала самые крутые)
+    sorted_pets = sorted(chest["pets"], key=lambda p: RARITY_ORDER.index(p[1]) if p[1] in RARITY_ORDER else 99)
+    
+    text += "<b>Возможный дроп (по редкости):</b>\n"
+    for name, rarity, chance in sorted_pets:
+        ball = RARITY_BALL.get(rarity, "❓")
+        if chance == 1.0:
+            chance_str = "100%"
+        elif chance >= 1000:
+            chance_str = f"1 к {int(chance):,}".replace(",", " ")
+        else:
+            chance_str = f"1 к {chance}"
+        text += f"{ball} {name} — <i>{rarity}</i> (Шанс: {chance_str})\n"
+        
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🎁 Открыть", callback_data=f"open_{chest_key}")
+    kb.button(text="⬅️ К яйцам", callback_data="chests")
+    kb.adjust(1)
+    await call.message.edit_text(text, reply_markup=kb.as_markup(), parse_mode="HTML")
+    await call.answer()
+
+@dp.callback_query(F.data.startswith("open_"))
+async def cb_open_chest(call: CallbackQuery):
+    chest_key = call.data.replace("open_", "")
+    chest = CHESTS.get(chest_key)
+    uid = call.from_user.id
+    
+    if not spend_gems(uid, chest["cost"]):
+        await call.answer(f"❌ Не хватает гемов! Нужно {chest['cost']} 💎", show_alert=True)
+        return
+        
+    pet_name, rarity = roll_pet(chest_key)
+    ball = RARITY_BALL.get(rarity, "❓")
+    add_pet(uid, pet_name, rarity)
+    
+    p_stats = get_pet_stats(pet_name, rarity)
+    effect = get_pet_effect(rarity)
+    
+    gems, _ = get_user(uid)
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🎁 Ещё", callback_data=f"open_{chest_key}")
+    kb.button(text="⬅️ К яйцам", callback_data="chests")
+    kb.adjust(2)
+    await call.message.edit_text(
+        f"Открываем {chest['name']}...\n\n🎉 Ты выбил:\n{ball} <b>{pet_name}</b>\nРедкость: <b>{rarity}</b>\nЭффект: <b>{effect}</b>\n"
+        f"❤️ HP: {p_stats['hp']} | ⚔️ ATK: {p_stats['atk']}\n\n"
+        f"💰 Осталось гемов: <b>{gems}</b>",
+        reply_markup=kb.as_markup(), parse_mode="HTML"
+    )
+    await call.answer()
+
+# --- ИГРА И БОЙ ---
 @dp.callback_query(F.data == "play")
 async def cb_play(call: CallbackQuery):
     gems, current_loc = get_user(call.from_user.id)
-    loc_name = LOCATIONS.get(current_loc, {"name": "Неизвестно"})["name"]
+    loc_name = LOCATIONS[current_loc]["name"]
+    
+    kb = InlineKeyboardBuilder()
+    kb.button(text="⚔️ Искать зомби", callback_data="hunt_zombie")
+    kb.button(text="🗺 Сменить локацию", callback_data="change_loc")
+    kb.button(text="⬅️ В меню", callback_data="back_main")
+    kb.adjust(1)
+    
     await call.message.edit_text(
-        f"📍 Текущая локация: <b>{loc_name}</b>\n\nЧто делаем?",
-        reply_markup=game_menu(current_loc), parse_mode="HTML"
+        f"📍 Текущая локация: <b>{loc_name}</b>\n\nГотов к бою?",
+        reply_markup=kb.as_markup(), parse_mode="HTML"
     )
     await call.answer()
 
 @dp.callback_query(F.data == "change_loc")
 async def cb_change_loc(call: CallbackQuery):
-    gems, current_loc = get_user(call.from_user.id)
+    _, current_loc = get_user(call.from_user.id)
     await call.message.edit_text("🗺 <b>Выбери локацию:</b>", reply_markup=locations_menu(current_loc), parse_mode="HTML")
     await call.answer()
 
@@ -260,173 +432,151 @@ async def cb_choose_location(call: CallbackQuery):
     await cb_play(call)
 
 @dp.callback_query(F.data == "hunt_zombie")
+async def cb_choose_diff(call: CallbackQuery):
+    await call.message.edit_text(
+        "⚔️ <b>Выбери сложность боя:</b>\n\n"
+        "Чем выше сложность, тем сильнее зомби, но и награда больше!",
+        reply_markup=difficulty_menu(), parse_mode="HTML"
+    )
+    await call.answer()
+
+@dp.callback_query(F.data.startswith("diff_"))
 async def cb_hunt_zombie(call: CallbackQuery):
     uid = call.from_user.id
-    deck = get_deck(uid)
+    diff_key = call.data.replace("diff_", "")
+    diff = DIFFICULTIES[diff_key]
     
+    deck = get_deck(uid)
     if not deck:
-        await call.answer("❌ Сначала собери колоду (нужен хотя бы 1 пет)!", show_alert=True)
+        await call.answer("❌ Сначала собери колоду!", show_alert=True)
         return
         
     _, current_loc = get_user(uid)
-    zombie_chance = LOCATIONS[current_loc]["zombie_chance"]
+    loc_data = LOCATIONS[current_loc]
     
-    if random.random() > zombie_chance:
-        await call.message.edit_text(
-            "🌲 Ты бродил по локации, но <b>зомби не встретились</b>.\nПопробуй еще раз!",
-            reply_markup=after_game_menu(), parse_mode="HTML"
-        )
-        await call.answer()
-        return
-
-    # Выбираем зомби
-    z_name, z_rarity = random.choice(ZOMBIE_POOL)
-    z_stats = get_pet_stats(z_name, z_rarity)
-    z_effect = get_pet_effect(z_rarity) # У зомби тоже есть эффект
+    huge_drop = None
+    if random.random() < 0.001: 
+        huge_drop = random.choice(loc_data["huges"])
     
-    log = [f"⚔️ <b>Бой начался!</b>\n"]
-    log.append(f"🧟 Противник: {z_name} ({z_rarity})\nЭффект: {z_effect}\n❤️ HP: {z_stats['hp']} | ⚔️ ATK: {z_stats['atk']}\n")
+    zombie_team = [random.choice(loc_data["zombies"]) for _ in range(4)]
     
-    # Твоя колода
-    p_hp = 0
-    p_atk_total = 0
-    deck_info = []
-    
+    p_team = []
     for p_name, p_rarity in deck:
         stats = get_pet_stats(p_name, p_rarity)
-        p_hp += stats["hp"]
-        p_atk_total += stats["atk"]
-        effect = get_pet_effect(p_rarity)
-        deck_info.append(f"• {p_name} (Эффект: {effect})")
-    
-    log.append("🛡 <b>Твой отряд:</b>")
-    log.extend(deck_info)
-    log.append(f"\n<b>Общая атака:</b> {p_atk_total} урона/ход.\n")
+        p_team.append({"name": p_name, "rarity": p_rarity, "hp": stats["hp"], "max_hp": stats["hp"], "atk": stats["atk"], "effect": get_pet_effect(p_rarity)})
+        
+    z_team = []
+    for z_name, z_rarity in zombie_team:
+        stats = get_pet_stats(z_name, z_rarity)
+        stats["hp"] = int(stats["hp"] * diff["stat_mult"])
+        stats["atk"] = int(stats["atk"] * diff["stat_mult"])
+        z_team.append({"name": z_name, "rarity": z_rarity, "hp": stats["hp"], "max_hp": stats["hp"], "atk": stats["atk"], "effect": get_pet_effect(z_rarity)})
 
-    # Симуляция
-    z_hp = z_stats["hp"]
-    z_atk = z_stats["atk"]
-    stun_turns = 0
-    burn_turns = 0
+    log = [f"⚔️ <b>Бой ({diff['name']})</b>\n"]
+    log.append("🛡 <b>Твой отряд:</b>")
+    for i, p in enumerate(p_team, 1):
+        log.append(f" {i}. {p['name']} ({p['rarity']}) | ❤️{p['hp']} | ⚔️{p['atk']}")
+    
+    log.append("\n🧟 <b>Отряд зомби:</b>")
+    for i, z in enumerate(z_team, 1):
+        log.append(f" {i}. {z['name']} ({z['rarity']}) | ❤️{z['hp']} | ⚔️{z['atk']}")
+
+    log.append("\n🔽 <b>Ход боя:</b>")
     
     round_num = 1
-    while p_hp > 0 and z_hp > 0 and round_num <= 5: # Ограничим 5 раундами для читаемости
-        log.append(f"--- <b>Раунд {round_num}</b> ---")
+    while any(p["hp"] > 0 for p in p_team) and any(z["hp"] > 0 for z in z_team) and round_num <= 5:
+        log.append(f"\n--- <b>Раунд {round_num}</b> ---")
         
-        # Игрок бьет
-        z_hp -= p_atk_total
-        log.append(f"💥 Твой отряд наносит {p_atk_total} урона.")
-        
-        # Эффекты игрока
-        for p_name, p_rarity in deck:
-            effect = get_pet_effect(p_rarity)
-            if "Яд" in effect and z_hp > 0:
-                poison_dmg = int(get_pet_stats(p_name, p_rarity)["atk"] * 0.5)
-                z_hp -= poison_dmg
-                log.append(f"🧪 {p_name} отравляет врага на {poison_dmg} урона.")
-            elif "Поджог" in effect and z_hp > 0:
-                burn_dmg = int(get_pet_stats(p_name, p_rarity)["atk"] * 0.8)
-                z_hp -= burn_dmg
-                log.append(f"🔥 {p_name} поджигает врага на {burn_dmg} урона.")
-            elif "Оглушение" in effect and z_hp > 0:
-                if random.random() < 0.3: # 30% шанс
-                    stun_turns = 1
-                    log.append(f"⚡ {p_name} оглушает врага! (Пропуск хода)")
-            elif "Казнь" in effect and z_hp > 0:
-                if random.random() < 0.05: # 5% шанс
-                    z_hp = 0
-                    log.append(f"💀 {p_name} применяет КАЗНЬ! Мгновенная смерть.")
-
-        if z_hp <= 0: break
-        
-        # Зомби бьет
-        if stun_turns > 0:
-            log.append("😵 Зомби оглушен и пропускает ход!")
-            stun_turns -= 1
-        else:
-            # Эффекты зомби (например, если зомби Легендарный - Поджог)
-            p_hp -= z_atk
-            log.append(f"🧟 Зомби наносит {z_atk} урона. (У тебя {max(0, p_hp)} HP)")
+        # Ход игрока
+        for i in range(4):
+            if p_team[i]["hp"] <= 0: continue
+            if not any(z["hp"] > 0 for z in z_team): break
             
-            if "Яд" in z_effect:
-                poison = int(z_atk * 0.3)
-                p_hp -= poison
-                log.append(f"🧪 Зомби отравляет тебя на {poison} урона.")
-            elif "Поджог" in z_effect:
-                burn = int(z_atk * 0.5)
-                p_hp -= burn
-                log.append(f"🔥 Зомби поджигает тебя на {burn} урона.")
+            target_z = next((z for z in z_team if z["hp"] > 0), None)
+            if not target_z: break
+                
+            dmg = p_team[i]["atk"]
+            target_z["hp"] -= dmg
+            log.append(f"⚔️ {p_team[i]['name']} бьет {target_z['name']} на {dmg} урона.")
+            
+            if "Яд" in p_team[i]["effect"]:
+                poison = int(dmg * 0.3)
+                target_z["hp"] -= poison
+                log.append(f"  🧪 Яд: -{poison} HP")
+            if "Поджог" in p_team[i]["effect"]:
+                burn = int(dmg * 0.5)
+                target_z["hp"] -= burn
+                log.append(f"  🔥 Поджог: -{burn} HP")
+            if "Сплэш" in p_team[i]["effect"]:
+                splash_dmg = int(dmg * 0.3)
+                for z in z_team:
+                    if z["hp"] > 0: z["hp"] -= splash_dmg
+                log.append(f"  💦 Сплэш: -{splash_dmg} HP всем")
+
+            if target_z["hp"] <= 0:
+                log.append(f"  💀 {target_z['name']} погибает!")
+
+        # Ход зомби
+        for j in range(4):
+            if z_team[j]["hp"] <= 0: continue
+            if not any(p["hp"] > 0 for p in p_team): break
+            
+            target_p = next((p for p in p_team if p["hp"] > 0), None)
+            if not target_p: break
+
+            dmg = z_team[j]["atk"]
+            target_p["hp"] -= dmg
+            log.append(f"🧟 {z_team[j]['name']} бьет {target_p['name']} на {dmg} урона.")
+            
+            if "Яд" in z_team[j]["effect"]:
+                poison = int(dmg * 0.3)
+                target_p["hp"] -= poison
+                log.append(f"  🧪 Яд: -{poison} HP")
+
+            if target_p["hp"] <= 0:
+                log.append(f"  💀 {target_p['name']} погибает!")
 
         round_num += 1
 
-    if p_hp > 0 and z_hp <= 0:
-        add_pet(uid, z_name, z_rarity)
-        reward_gems = z_stats["hp"] // 2
+    p_alive = sum(1 for p in p_team if p["hp"] > 0)
+    z_alive = sum(1 for z in z_team if z["hp"] > 0)
+    
+    log.append(f"\n🏁 <b>Итог:</b> Твои выжившие: {p_alive}/{len(p_team)} | Зомби: {z_alive}/{len(z_team)}")
+
+    if p_alive > 0 and z_alive == 0:
+        reward_gems = diff["reward"] + random.randint(0, 20)
         add_gems(uid, reward_gems)
-        log.append(f"\n🎉 <b>Победа!</b> Ты поймал {z_name} и получил {reward_gems} 💎!")
-        log.append("<i>(Пет добавлен в инвентарь. Не забудь обновить колоду!)</i>")
+        log.append(f"\n🎉 <b>ПОБЕДА!</b> Ты получаешь {reward_gems} 💎!")
+        
+        if huge_drop:
+            add_pet(uid, huge_drop[0], huge_drop[1])
+            log.append(f"\n💖 <b>НЕВЕРОЯТНАЯ УДАЧА!</b> Ты нашел {huge_drop[0]}! Добавлен в инвентарь.")
+        else:
+            if random.random() < 0.5:
+                dropped_z_name, dropped_z_rarity = random.choice(zombie_team)
+                add_pet(uid, dropped_z_name, dropped_z_rarity)
+                log.append(f"🎁 Трофей: <b>{dropped_z_name}</b> добавлен в инвентарь!")
     else:
-        log.append(f"\n💀 <b>Поражение!</b> Твоя колода не справилась. Попробуй прокачать петов из более дорогих сундуков.")
+        log.append(f"\n💀 <b>ПОРАЖЕНИЕ!</b> Твой отряд разбит.")
 
-    await call.message.edit_text("\n".join(log), reply_markup=after_game_menu(), parse_mode="HTML")
-    await call.answer()
-
-@dp.callback_query(F.data == "chests")
-async def cb_chests(call: CallbackQuery):
-    gems, _ = get_user(call.from_user.id)
-    await call.message.edit_text(
-        f"🎁 <b>Сундуки</b>\n\n💰 У тебя: <b>{gems}</b> гемов\n\nВыбери сундук:",
-        reply_markup=chests_menu(), parse_mode="HTML"
-    )
-    await call.answer()
-
-@dp.callback_query(F.data.startswith("open_"))
-async def cb_open_chest(call: CallbackQuery):
-    chest_key = call.data.replace("open_", "")
-    chest = CHESTS.get(chest_key)
-    if not chest:
-        await call.answer("Неизвестный сундук", show_alert=True)
-        return
-    uid = call.from_user.id
-    cost = chest["cost"]
-    if cost > 0 and not spend_gems(uid, cost):
-        await call.answer(f"❌ Не хватает гемов! Нужно {cost} 💎", show_alert=True)
-        return
-    pet_name, rarity = roll_pet(chest_key)
-    emoji = RARITY_EMOJI.get(rarity, "❓")
-    add_pet(uid, pet_name, rarity)
-    
-    p_stats = get_pet_stats(pet_name, rarity)
-    effect = get_pet_effect(rarity)
-    
-    gems, _ = get_user(uid)
-    kb = InlineKeyboardBuilder()
-    kb.button(text="🎁 Ещё", callback_data=f"open_{chest_key}")
-    kb.button(text="⬅️ К сундукам", callback_data="chests")
-    kb.adjust(2)
-    await call.message.edit_text(
-        f"{chest['name']}\n\n🎉 Ты выбил:\n{emoji} <b>{pet_name}</b>\nРедкость: <b>{rarity}</b>\nЭффект: <b>{effect}</b>\n"
-        f"❤️ HP: {p_stats['hp']} | ⚔️ ATK: {p_stats['atk']}\n\n"
-        f"💰 Осталось гемов: <b>{gems}</b>",
-        reply_markup=kb.as_markup(), parse_mode="HTML"
-    )
+    await call.message.edit_text("\n".join(log), reply_markup=after_battle_menu(), parse_mode="HTML")
     await call.answer()
 
 @dp.callback_query(F.data == "auto_deck")
 async def cb_auto_deck(call: CallbackQuery):
     top = auto_build_deck(call.from_user.id, slots=4)
     if not top:
-        await call.answer("❌ У тебя нет петов! Открой сундук.", show_alert=True)
+        await call.answer("❌ У тебя нет петов!", show_alert=True)
         return
-    lines = ["🃏 <b>Авто-колода собрана!</b> (Топ-4)\n"]
+    lines = ["🃏 <b>Авто-колода (Топ-4):</b>\n"]
     total_hp, total_atk = 0, 0
     for i, (name, rarity) in enumerate(top, 1):
-        emoji = RARITY_EMOJI.get(rarity, "❓")
+        ball = RARITY_BALL.get(rarity, "❓")
         stats = get_pet_stats(name, rarity)
         effect = get_pet_effect(rarity)
         total_hp += stats["hp"]
         total_atk += stats["atk"]
-        lines.append(f"{i}. {emoji} {name} — <i>{rarity}</i>\n   ({effect}) | ❤️ {stats['hp']} | ⚔️ {stats['atk']}")
+        lines.append(f"{i}. {ball} {name} — <i>{rarity}</i>\n   ({effect}) | ❤️ {stats['hp']} | ⚔️ {stats['atk']}")
     
     lines.append(f"\n🛡 <b>Общая мощь:</b> {total_hp} HP | {total_atk} ATK")
     
@@ -441,10 +591,7 @@ async def cb_auto_deck(call: CallbackQuery):
 async def cb_inventory(call: CallbackQuery):
     pets = get_pets(call.from_user.id)
     if not pets:
-        await call.message.edit_text(
-            "🎒 <b>Инвентарь пуст</b>\n\nОткрывай сундуки, чтобы получить петов!",
-            reply_markup=main_menu(), parse_mode="HTML"
-        )
+        await call.message.edit_text("🎒 <b>Инвентарь пуст</b>", reply_markup=main_menu(), parse_mode="HTML")
         await call.answer()
         return
     grouped = {}
@@ -453,8 +600,8 @@ async def cb_inventory(call: CallbackQuery):
     lines = [f"🎒 <b>Инвентарь</b> (всего: {len(pets)})\n"]
     for rarity in RARITY_ORDER:
         if rarity in grouped:
-            emoji = RARITY_EMOJI.get(rarity, "❓")
-            lines.append(f"\n{emoji} <b>{rarity}</b> ({len(grouped[rarity])}):")
+            ball = RARITY_BALL.get(rarity, "❓")
+            lines.append(f"\n{ball} <b>{rarity}</b> ({len(grouped[rarity])}):")
             for name in grouped[rarity][:10]:
                 effect = get_pet_effect(rarity)
                 lines.append(f"  • {name} [{effect}]")
@@ -470,14 +617,6 @@ async def cb_balance(call: CallbackQuery):
     loc_name = LOCATIONS.get(current_loc, {"name": "Неизвестно"})["name"]
     await call.message.edit_text(
         f"💰 <b>Твой профиль</b>\n\n💎 Гемы: <b>{gems}</b>\n🐾 Петов: <b>{len(pets)}</b>\n📍 Локация: <b>{loc_name}</b>",
-        reply_markup=main_menu(), parse_mode="HTML"
-    )
-    await call.answer()
-
-@dp.callback_query(F.data == "about")
-async def cb_about(call: CallbackQuery):
-    await call.message.edit_text(
-        "ℹ️ Бот в стиле <b>Pet Simulator X</b>.\nПобеждай зомби, используя мощные эффекты атак!",
         reply_markup=main_menu(), parse_mode="HTML"
     )
     await call.answer()
