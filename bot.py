@@ -2,6 +2,8 @@ import asyncio
 import logging
 import random
 import sqlite3
+import os
+import datetime
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
@@ -9,7 +11,6 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 BOT_TOKEN = "9200160630:AAGUT1v9TTKM5d9naIC861MdZ8WInB2ecy0"
 
-# Твой Telegram ID
 ADMIN_ID = 8683982026 
 
 logging.basicConfig(level=logging.INFO)
@@ -19,10 +20,15 @@ dp = Dispatcher()
 DB_PATH = "pets.db"
 
 def db_init():
+    # УДАЛЯЕМ СТАРУЮ БАЗУ (чтобы убрать ошибки с мутациями)
+    if os.path.exists(DB_PATH):
+        os.remove(DB_PATH)
+        
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
-    cur.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, gems INTEGER DEFAULT 500, location TEXT DEFAULT 'loc_spawn')")
-    cur.execute("CREATE TABLE IF NOT EXISTS pets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, pet_name TEXT, rarity TEXT, mutation INTEGER DEFAULT 0, UNIQUE(user_id, pet_name))")
+    # Добавили last_daily для отслеживания ежедневной награды
+    cur.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, gems INTEGER DEFAULT 500, location TEXT DEFAULT 'loc_spawn', last_daily TEXT DEFAULT '')")
+    cur.execute("CREATE TABLE IF NOT EXISTS pets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, pet_name TEXT, rarity TEXT, UNIQUE(user_id, pet_name))")
     cur.execute("CREATE TABLE IF NOT EXISTS deck (user_id INTEGER, slot INTEGER, pet_name TEXT, rarity TEXT, PRIMARY KEY (user_id, slot))")
     conn.commit()
     conn.close()
@@ -30,16 +36,16 @@ def db_init():
 def get_user(user_id):
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
-    cur.execute("SELECT gems, location FROM users WHERE user_id = ?", (user_id,))
+    cur.execute("SELECT gems, location, last_daily FROM users WHERE user_id = ?", (user_id,))
     row = cur.fetchone()
     if row is None:
         cur.execute("INSERT INTO users (user_id) VALUES (?)", (user_id,))
         conn.commit()
-        gems, loc = 500, "loc_spawn"
+        gems, loc, last_daily = 500, "loc_spawn", ""
     else:
-        gems, loc = row[0], row[1]
+        gems, loc, last_daily = row[0], row[1], row[2]
     conn.close()
-    return gems, loc
+    return gems, loc, last_daily
 
 def set_location(user_id, location):
     conn = sqlite3.connect(DB_PATH)
@@ -68,19 +74,17 @@ def spend_gems(user_id, amount):
     conn.close()
     return True
 
-def add_pet(user_id, pet_name, rarity, mutation=0):
-    if mutation == 1: pet_name = f"👑 Золотой {pet_name}"
-    elif mutation == 2: pet_name = f"🌈 Радужный {pet_name}"
+def add_pet(user_id, pet_name, rarity):
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
-    cur.execute("INSERT OR IGNORE INTO pets (user_id, pet_name, rarity, mutation) VALUES (?, ?, ?, ?)", (user_id, pet_name, rarity, mutation))
+    cur.execute("INSERT OR IGNORE INTO pets (user_id, pet_name, rarity) VALUES (?, ?, ?)", (user_id, pet_name, rarity))
     conn.commit()
     conn.close()
 
 def get_pets(user_id):
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
-    cur.execute("SELECT pet_name, rarity, mutation FROM pets WHERE user_id = ?", (user_id,))
+    cur.execute("SELECT pet_name, rarity FROM pets WHERE user_id = ?", (user_id,))
     rows = cur.fetchall()
     conn.close()
     return rows
@@ -88,7 +92,7 @@ def get_pets(user_id):
 def sell_auto(user_id):
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
-    cur.execute("SELECT pet_name, rarity FROM pets WHERE user_id = ? AND mutation = 0 AND rarity != 'Huge'", (user_id,))
+    cur.execute("SELECT pet_name, rarity FROM pets WHERE user_id = ? AND rarity != 'Huge'", (user_id,))
     pets_to_sell = cur.fetchall()
     if not pets_to_sell:
         conn.close()
@@ -103,6 +107,14 @@ def sell_auto(user_id):
     conn.close()
     return total_gems
 
+def set_daily_claimed(user_id):
+    today = str(datetime.date.today())
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("UPDATE users SET last_daily = ? WHERE user_id = ?", (today, user_id))
+    conn.commit()
+    conn.close()
+
 # ================= РЕДКОСТИ И СТАТЫ =================
 RARITY_ORDER = ["Secret", "Huge", "Mythical", "Legendary", "Epic", "Rare", "Common"]
 RARITY_BALL = {"Common": "🟢", "Rare": "🔵", "Epic": "🟣", "Legendary": "🟡", "Mythical": "🔴", "Huge": "💖", "Secret": "⚫"}
@@ -114,12 +126,8 @@ STATS = {
     "Secret": {"hp": 50000, "atk": 5000}
 }
 
-def get_pet_stats(pet_name, rarity, mutation=0):
+def get_pet_stats(pet_name, rarity):
     base = STATS.get(rarity, STATS["Common"]).copy()
-    if mutation == 1: 
-        base["hp"] = int(base["hp"] * 1.5); base["atk"] = int(base["atk"] * 1.5)
-    elif mutation == 2: 
-        base["hp"] = int(base["hp"] * 2.0); base["atk"] = int(base["atk"] * 2.0)
     return base
 
 # ================= ЛОКАЦИИ =================
@@ -163,7 +171,7 @@ def auto_build_deck(user_id, slots=4):
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
     cur.execute("DELETE FROM deck WHERE user_id = ?", (user_id,))
-    for i, (name, rarity, mut) in enumerate(top):
+    for i, (name, rarity) in enumerate(top):
         cur.execute("INSERT INTO deck (user_id, slot, pet_name, rarity) VALUES (?, ?, ?, ?)", (user_id, i, name, rarity))
     conn.commit()
     conn.close()
@@ -185,8 +193,9 @@ def main_menu():
     kb.button(text="🃏 Колода", callback_data="deck")
     kb.button(text="🎒 Инвентарь", callback_data="inventory")
     kb.button(text="📖 Индекс", callback_data="index")
+    kb.button(text="🎁 Ежедневка", callback_data="daily")
     kb.button(text="💰 Баланс", callback_data="balance")
-    kb.adjust(2, 2, 2)
+    kb.adjust(2, 2, 2, 1)
     return kb.as_markup()
 
 def chests_menu():
@@ -251,10 +260,27 @@ async def cb_back_main(call: CallbackQuery):
     await call.message.edit_text("🏠 Главное меню:", reply_markup=main_menu())
     await call.answer()
 
+# --- ЕЖЕДНЕВНАЯ НАГРАДА ---
+@dp.callback_query(F.data == "daily")
+async def cb_daily(call: CallbackQuery):
+    gems, loc, last_daily = get_user(call.from_user.id)
+    today = str(datetime.date.today())
+    
+    if last_daily == today:
+        await call.answer("❌ Ты уже забирал награду сегодня! Приходи завтра.", show_alert=True)
+        return
+        
+    reward = random.randint(100, 500)
+    add_gems(call.from_user.id, reward)
+    set_daily_claimed(call.from_user.id)
+    
+    await call.answer(f"🎉 Ты получил {reward} 💎 за ежедневный вход!", show_alert=True)
+    await call.message.edit_text(f"💰 <b>Профиль</b>\n\n💎 Гемы: <b>{gems + reward}</b>\n📍 Локация: <b>{LOCATIONS[loc]['name']}</b>", reply_markup=main_menu(), parse_mode="HTML")
+
 # --- ЯЙЦА ---
 @dp.callback_query(F.data == "chests")
 async def cb_chests(call: CallbackQuery):
-    gems, _ = get_user(call.from_user.id)
+    gems, _, _ = get_user(call.from_user.id)
     await call.message.edit_text(f"🥚 <b>Яйца</b>\n\n💰 У тебя: <b>{gems}</b> 💎\n\nВыбери яйцо:", reply_markup=chests_menu(), parse_mode="HTML")
     await call.answer()
 
@@ -262,10 +288,9 @@ async def cb_chests(call: CallbackQuery):
 async def cb_view_chest(call: CallbackQuery):
     chest_key = call.data.replace("view_", "")
     chest = CHESTS[chest_key]
-    gems, _ = get_user(call.from_user.id)
+    gems, _, _ = get_user(call.from_user.id)
     
     text = f"📦 <b>{chest['name']}</b>\n\n💰 Цена: <b>{chest['cost']}</b> 💎 | Баланс: <b>{gems}</b> 💎\n"
-    text += "🌟 Шанс Золотого: 1% | 🌈 Шанс Радужного: 0.1%\n"
     text += "━━━━━━━━━━━━━━━━━━━━\n<b>Шансы выпадения:</b>\n"
     
     sorted_pets = sorted(chest["pets"], key=lambda p: RARITY_ORDER.index(p[1]) if p[1] in RARITY_ORDER else 99)
@@ -291,23 +316,16 @@ async def cb_open_chest(call: CallbackQuery):
         
     dropped = []
     for _ in range(amount):
-        mutation = 0
-        m_roll = random.random()
-        if m_roll < 0.001: mutation = 2 
-        elif m_roll < 0.011: mutation = 1
-            
         p_name, p_rarity = roll_pet(chest_key)
-        add_pet(uid, p_name, p_rarity, mutation)
-        dropped.append((p_name, p_rarity, mutation))
+        add_pet(uid, p_name, p_rarity)
+        dropped.append((p_name, p_rarity))
         
-    gems, _ = get_user(uid)
+    gems, _, _ = get_user(uid)
     res_text = ""
-    dropped.sort(key=lambda x: (x[2], RARITY_ORDER.index(x[1]) if x[1] in RARITY_ORDER else 99), reverse=True)
+    dropped.sort(key=lambda x: RARITY_ORDER.index(x[1]) if x[1] in RARITY_ORDER else 99, reverse=True)
     
-    for name, rarity, mut in dropped:
+    for name, rarity in dropped:
         ball = RARITY_BALL.get(rarity, "❓")
-        if mut == 1: name = f"👑 Золотой {name}"
-        elif mut == 2: name = f"🌈 Радужный {name}"
         res_text += f"{ball} {name} ({rarity})\n"
         
     kb = InlineKeyboardBuilder()
@@ -331,14 +349,14 @@ async def cb_auto_sell(call: CallbackQuery):
 # --- ИГРА ---
 @dp.callback_query(F.data == "play")
 async def cb_play(call: CallbackQuery):
-    gems, current_loc = get_user(call.from_user.id)
+    gems, current_loc, _ = get_user(call.from_user.id)
     loc_name = LOCATIONS[current_loc]["name"]
     await call.message.edit_text(f"📍 Текущая локация: <b>{loc_name}</b>\n\nГотов к бою?", reply_markup=play_menu_kb(current_loc), parse_mode="HTML")
     await call.answer()
 
 @dp.callback_query(F.data == "change_loc")
 async def cb_change_loc(call: CallbackQuery):
-    _, current_loc = get_user(call.from_user.id)
+    _, current_loc, _ = get_user(call.from_user.id)
     await call.message.edit_text("🗺 <b>Выбери локацию:</b>", reply_markup=locations_menu(current_loc), parse_mode="HTML")
     await call.answer()
 
@@ -365,7 +383,7 @@ async def cb_hunt_zombie(call: CallbackQuery):
         await call.answer("❌ Сначала собери колоду (кнопка «Колода»)!", show_alert=True)
         return
         
-    _, current_loc = get_user(uid)
+    _, current_loc, _ = get_user(uid)
     loc_data = LOCATIONS[current_loc]
     
     huge_drop = None
@@ -443,9 +461,9 @@ async def cb_deck(call: CallbackQuery):
         return
     lines = ["🃏 <b>Твоя колода (Топ-4):</b>\n"]
     total_hp, total_atk = 0, 0
-    for i, (name, rarity, mut) in enumerate(top, 1):
+    for i, (name, rarity) in enumerate(top, 1):
         ball = RARITY_BALL.get(rarity, "❓")
-        stats = get_pet_stats(name, rarity, mut)
+        stats = get_pet_stats(name, rarity)
         total_hp += stats["hp"]; total_atk += stats["atk"]
         lines.append(f"{i}. {ball} {name} — <i>{rarity}</i>\n   ❤️ {stats['hp']} | ⚔️ {stats['atk']}")
     lines.append(f"\n🛡 <b>Общая мощь:</b> {total_hp} HP | {total_atk} ATK")
@@ -460,7 +478,7 @@ async def cb_inventory(call: CallbackQuery):
         await call.answer()
         return
     grouped = {}
-    for name, rarity, mut in pets: grouped.setdefault(rarity, []).append(name)
+    for name, rarity in pets: grouped.setdefault(rarity, []).append(name)
     lines = [f"🎒 <b>Инвентарь</b> (всего: {len(pets)})\n"]
     for rarity in RARITY_ORDER:
         if rarity in grouped:
@@ -494,7 +512,7 @@ async def cb_index(call: CallbackQuery):
 
 @dp.callback_query(F.data == "balance")
 async def cb_balance(call: CallbackQuery):
-    gems, current_loc = get_user(call.from_user.id)
+    gems, current_loc, _ = get_user(call.from_user.id)
     loc_name = LOCATIONS[current_loc]["name"]
     await call.message.edit_text(f"💰 <b>Профиль</b>\n\n💎 Гемы: <b>{gems}</b>\n📍 Локация: <b>{loc_name}</b>", reply_markup=main_menu(), parse_mode="HTML")
     await call.answer()
