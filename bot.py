@@ -4,12 +4,12 @@ import random
 import sqlite3
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardButton
+from aiogram.types import Message, CallbackQuery
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 BOT_TOKEN = "9200160630:AAGUT1v9TTKM5d9naIC861MdZ8WInB2ecy0"
 
-# Твой Telegram ID уже вставлен!
+# Твой Telegram ID
 ADMIN_ID = 8683982026 
 
 logging.basicConfig(level=logging.INFO)
@@ -178,21 +178,22 @@ def get_deck(user_id):
     return rows
 
 # ================= КЛАВИАТУРЫ =================
-def get_main_keyboard():
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text="🛡 Колода"), KeyboardButton(text="⚔️ Играть"), KeyboardButton(text="🎒 Инвентарь")],
-            [KeyboardButton(text="👤 Профиль"), KeyboardButton(text="📦 Яйца"), KeyboardButton(text="📖 Индекс")],
-            [KeyboardButton(text="🌳 Дерево"), KeyboardButton(text="🏛 Плаза"), KeyboardButton(text="🧬 Трейты")],
-            [KeyboardButton(text="📜 Квесты"), KeyboardButton(text="🏆 Лидерборд"), KeyboardButton(text="🌐 Мультиплеер")],
-            [KeyboardButton(text="🐞 Ивент")]
-        ], resize_keyboard=True
-    )
+def main_menu():
+    kb = InlineKeyboardBuilder()
+    kb.button(text="▶️ Играть", callback_data="play")
+    kb.button(text="🎁 Яйца", callback_data="chests")
+    kb.button(text="🃏 Колода", callback_data="deck")
+    kb.button(text="🎒 Инвентарь", callback_data="inventory")
+    kb.button(text="📖 Индекс", callback_data="index")
+    kb.button(text="💰 Баланс", callback_data="balance")
+    kb.adjust(2, 2, 2)
+    return kb.as_markup()
 
 def chests_menu():
     kb = InlineKeyboardBuilder()
     for key, chest in CHESTS.items():
         kb.button(text=f"{chest['name']} — {chest['cost']} 💎", callback_data=f"view_{key}")
+    kb.button(text="⬅️ Назад", callback_data="back_main")
     kb.adjust(1)
     return kb.as_markup()
 
@@ -201,15 +202,41 @@ def chest_options_menu(chest_key):
     kb.button(text="🎁 x1", callback_data=f"open_{chest_key}_1")
     kb.button(text="🎁 x5", callback_data=f"open_{chest_key}_5")
     kb.button(text="🎁 x10", callback_data=f"open_{chest_key}_10")
-    kb.button(text="💰 Автопродажа (хлам)", callback_data="auto_sell")
+    kb.button(text="💰 Автопродажа", callback_data="auto_sell")
     kb.button(text="⬅️ Назад", callback_data="chests")
     kb.adjust(3, 2)
     return kb.as_markup()
 
-def play_menu_kb():
+def play_menu_kb(current_loc):
     kb = InlineKeyboardBuilder()
     kb.button(text="⚔️ Искать зомби", callback_data="hunt_zombie")
     kb.button(text="🗺 Сменить локацию", callback_data="change_loc")
+    kb.button(text="⬅️ В меню", callback_data="back_main")
+    kb.adjust(1)
+    return kb.as_markup()
+
+def locations_menu(current_loc):
+    kb = InlineKeyboardBuilder()
+    for key, data in LOCATIONS.items():
+        prefix = "✅ " if key == current_loc else ""
+        kb.button(text=f"{prefix}{data['name']}", callback_data=key)
+    kb.button(text="⬅️ Назад", callback_data="play")
+    kb.adjust(1)
+    return kb.as_markup()
+
+def difficulty_menu():
+    kb = InlineKeyboardBuilder()
+    kb.button(text="🟢 Easy", callback_data="diff_easy")
+    kb.button(text="🟡 Medium", callback_data="diff_medium")
+    kb.button(text="🟠 Hard", callback_data="diff_hard")
+    kb.button(text="⬅️ Назад", callback_data="play")
+    kb.adjust(1)
+    return kb.as_markup()
+
+def after_battle_menu():
+    kb = InlineKeyboardBuilder()
+    kb.button(text="⚔️ Искать ещё", callback_data="hunt_zombie")
+    kb.button(text="⬅️ В меню", callback_data="back_main")
     kb.adjust(1)
     return kb.as_markup()
 
@@ -217,12 +244,19 @@ def play_menu_kb():
 @dp.message(Command("start"))
 async def cmd_start(message: Message):
     get_user(message.from_user.id)
-    await message.answer("👋 Привет! Используй кнопки внизу.", reply_markup=get_main_keyboard())
+    await message.answer("👋 Привет! Это RPG-бот в стиле <b>Pet Simulator X</b>.", reply_markup=main_menu(), parse_mode="HTML")
 
-@dp.message(F.text == "📦 Яйца")
-async def text_chests(message: Message):
-    gems, _ = get_user(message.from_user.id)
-    await message.answer(f"🥚 <b>Яйца</b>\n\n💰 У тебя: <b>{gems}</b> 💎\n\nВыбери яйцо:", reply_markup=chests_menu(), parse_mode="HTML")
+@dp.callback_query(F.data == "back_main")
+async def cb_back_main(call: CallbackQuery):
+    await call.message.edit_text("🏠 Главное меню:", reply_markup=main_menu())
+    await call.answer()
+
+# --- ЯЙЦА ---
+@dp.callback_query(F.data == "chests")
+async def cb_chests(call: CallbackQuery):
+    gems, _ = get_user(call.from_user.id)
+    await call.message.edit_text(f"🥚 <b>Яйца</b>\n\n💰 У тебя: <b>{gems}</b> 💎\n\nВыбери яйцо:", reply_markup=chests_menu(), parse_mode="HTML")
+    await call.answer()
 
 @dp.callback_query(F.data.startswith("view_"))
 async def cb_view_chest(call: CallbackQuery):
@@ -279,67 +313,45 @@ async def cb_open_chest(call: CallbackQuery):
     kb = InlineKeyboardBuilder()
     kb.button(text="🎁 Ещё", callback_data=f"view_{chest_key}")
     kb.button(text="💰 Автопродажа", callback_data="auto_sell")
-    kb.button(text="⬅️ Назад", callback_data="chests")
+    kb.button(text="⬅️ К яйцам", callback_data="chests")
     kb.adjust(2, 1)
     
-    await call.message.edit_text(
-        f"Открываем {chest['name']} x{amount}...\n\n🎉 <b>Твой дроп:</b>\n{res_text}\n💰 Осталось гемов: <b>{gems}</b>",
-        reply_markup=kb.as_markup(), parse_mode="HTML"
-    )
+    await call.message.edit_text(f"Открываем {chest['name']} x{amount}...\n\n🎉 <b>Твой дроп:</b>\n{res_text}\n💰 Осталось гемов: <b>{gems}</b>", reply_markup=kb.as_markup(), parse_mode="HTML")
     await call.answer()
 
 @dp.callback_query(F.data == "auto_sell")
 async def cb_auto_sell(call: CallbackQuery):
     earned = sell_auto(call.from_user.id)
     if earned == 0:
-        await call.answer("❌ Тебе нечего продавать (хлама нет)!", show_alert=True)
+        await call.answer("❌ Тебе нечего продавать!", show_alert=True)
     else:
-        await call.answer(f"✅ Ты продал весь хлам за {earned} 💎!", show_alert=True)
-        await call.message.delete()
-        await text_chests(call.message)
+        await call.answer(f"✅ Ты продал хлам за {earned} 💎!", show_alert=True)
+        await cb_chests(call)
 
-@dp.callback_query(F.data == "chests")
-async def cb_chests(call: CallbackQuery):
-    await text_chests(call.message)
-    await call.answer()
-
-@dp.message(F.text == "⚔️ Играть")
-async def text_play(message: Message):
-    gems, current_loc = get_user(message.from_user.id)
+# --- ИГРА ---
+@dp.callback_query(F.data == "play")
+async def cb_play(call: CallbackQuery):
+    gems, current_loc = get_user(call.from_user.id)
     loc_name = LOCATIONS[current_loc]["name"]
-    await message.answer(f"📍 Текущая локация: <b>{loc_name}</b>\n\nГотов к бою?", reply_markup=play_menu_kb(), parse_mode="HTML")
+    await call.message.edit_text(f"📍 Текущая локация: <b>{loc_name}</b>\n\nГотов к бою?", reply_markup=play_menu_kb(current_loc), parse_mode="HTML")
+    await call.answer()
 
 @dp.callback_query(F.data == "change_loc")
 async def cb_change_loc(call: CallbackQuery):
     _, current_loc = get_user(call.from_user.id)
-    kb = InlineKeyboardBuilder()
-    for key, data in LOCATIONS.items():
-        prefix = "✅ " if key == current_loc else ""
-        kb.button(text=f"{prefix}{data['name']}", callback_data=key)
-    kb.button(text="⬅️ Назад", callback_data="play_menu")
-    kb.adjust(1)
-    await call.message.edit_text("🗺 <b>Выбери локацию:</b>", reply_markup=kb.as_markup(), parse_mode="HTML")
+    await call.message.edit_text("🗺 <b>Выбери локацию:</b>", reply_markup=locations_menu(current_loc), parse_mode="HTML")
+    await call.answer()
 
 @dp.callback_query(F.data.in_(LOCATIONS.keys()))
 async def cb_choose_location(call: CallbackQuery):
     set_location(call.from_user.id, call.data)
     await call.answer(f"Ты переместился в {LOCATIONS[call.data]['name']}!")
-    await text_play(call.message)
-
-@dp.callback_query(F.data == "play_menu")
-async def cb_play_menu(call: CallbackQuery):
-    await text_play(call.message)
-    await call.answer()
+    await cb_play(call)
 
 @dp.callback_query(F.data == "hunt_zombie")
 async def cb_choose_diff(call: CallbackQuery):
-    kb = InlineKeyboardBuilder()
-    kb.button(text="🟢 Easy", callback_data="diff_easy")
-    kb.button(text="🟡 Medium", callback_data="diff_medium")
-    kb.button(text="🟠 Hard", callback_data="diff_hard")
-    kb.button(text="⬅️ Назад", callback_data="play_menu")
-    kb.adjust(1)
-    await call.message.edit_text("⚔️ <b>Выбери сложность:</b>", reply_markup=kb.as_markup(), parse_mode="HTML")
+    await call.message.edit_text("⚔️ <b>Выбери сложность:</b>", reply_markup=difficulty_menu(), parse_mode="HTML")
+    await call.answer()
 
 @dp.callback_query(F.data.startswith("diff_"))
 async def cb_hunt_zombie(call: CallbackQuery):
@@ -383,7 +395,6 @@ async def cb_hunt_zombie(call: CallbackQuery):
     round_num = 1
     while any(p["hp"] > 0 for p in p_team) and any(z["hp"] > 0 for z in z_team) and round_num <= 5:
         log.append(f"\n--- <b>Раунд {round_num}</b> ---")
-        # Ход игрока
         for i in range(len(p_team)):
             if p_team[i]["hp"] <= 0: continue
             target_z = next((z for z in z_team if z["hp"] > 0), None)
@@ -392,7 +403,6 @@ async def cb_hunt_zombie(call: CallbackQuery):
             target_z["hp"] -= dmg
             log.append(f"⚔️ {p_team[i]['name']} бьет {target_z['name']} на {dmg} урона.")
             if target_z["hp"] <= 0: log.append(f"  💀 {target_z['name']} погибает!")
-        # Ход зомби
         for j in range(len(z_team)):
             if z_team[j]["hp"] <= 0: continue
             target_p = next((p for p in p_team if p["hp"] > 0), None)
@@ -421,18 +431,15 @@ async def cb_hunt_zombie(call: CallbackQuery):
     else:
         log.append(f"\n💀 <b>ПОРАЖЕНИЕ!</b> Твой отряд разбит.")
 
-    kb = InlineKeyboardBuilder()
-    kb.button(text="⚔️ Искать ещё", callback_data="hunt_zombie")
-    kb.button(text="⬅️ В меню", callback_data="play_menu")
-    kb.adjust(1)
-    await call.message.edit_text("\n".join(log), reply_markup=kb.as_markup(), parse_mode="HTML")
+    await call.message.edit_text("\n".join(log), reply_markup=after_battle_menu(), parse_mode="HTML")
     await call.answer()
 
-@dp.message(F.text == "🛡 Колода")
-async def text_deck(message: Message):
-    top = auto_build_deck(message.from_user.id, slots=4)
+# --- ОСТАЛЬНОЕ МЕНЮ ---
+@dp.callback_query(F.data == "deck")
+async def cb_deck(call: CallbackQuery):
+    top = auto_build_deck(call.from_user.id, slots=4)
     if not top:
-        await message.answer("❌ У тебя нет петов! Открой яйца.", parse_mode="HTML")
+        await call.answer("❌ У тебя нет петов!", show_alert=True)
         return
     lines = ["🃏 <b>Твоя колода (Топ-4):</b>\n"]
     total_hp, total_atk = 0, 0
@@ -442,20 +449,15 @@ async def text_deck(message: Message):
         total_hp += stats["hp"]; total_atk += stats["atk"]
         lines.append(f"{i}. {ball} {name} — <i>{rarity}</i>\n   ❤️ {stats['hp']} | ⚔️ {stats['atk']}")
     lines.append(f"\n🛡 <b>Общая мощь:</b> {total_hp} HP | {total_atk} ATK")
-    await message.answer("\n".join(lines), parse_mode="HTML")
+    await call.message.edit_text("\n".join(lines), reply_markup=main_menu(), parse_mode="HTML")
+    await call.answer()
 
-@dp.message(F.text == "👤 Профиль")
-async def text_profile(message: Message):
-    gems, current_loc = get_user(message.from_user.id)
-    pets = get_pets(message.from_user.id)
-    loc_name = LOCATIONS.get(current_loc, {"name": "Неизвестно"})["name"]
-    await message.answer(f"💰 <b>Твой профиль</b>\n\n💎 Гемы: <b>{gems}</b>\n🐾 Петов: <b>{len(pets)}</b>\n📍 Локация: <b>{loc_name}</b>", parse_mode="HTML")
-
-@dp.message(F.text == "🎒 Инвентарь")
-async def text_inventory(message: Message):
-    pets = get_pets(message.from_user.id)
+@dp.callback_query(F.data == "inventory")
+async def cb_inventory(call: CallbackQuery):
+    pets = get_pets(call.from_user.id)
     if not pets:
-        await message.answer("🎒 <b>Инвентарь пуст</b>", parse_mode="HTML")
+        await call.message.edit_text("🎒 <b>Инвентарь пуст</b>", reply_markup=main_menu(), parse_mode="HTML")
+        await call.answer()
         return
     grouped = {}
     for name, rarity, mut in pets: grouped.setdefault(rarity, []).append(name)
@@ -466,11 +468,12 @@ async def text_inventory(message: Message):
             lines.append(f"\n{ball} <b>{rarity}</b> ({len(grouped[rarity])}):")
             for name in grouped[rarity][:10]: lines.append(f"  • {name}")
             if len(grouped[rarity]) > 10: lines.append(f"  <i>... и ещё {len(grouped[rarity]) - 10}</i>")
-    await message.answer("\n".join(lines), parse_mode="HTML")
+    await call.message.edit_text("\n".join(lines), reply_markup=main_menu(), parse_mode="HTML")
+    await call.answer()
 
-@dp.message(F.text == "📖 Индекс")
-async def text_index(message: Message):
-    user_pets = [p[0] for p in get_pets(message.from_user.id)]
+@dp.callback_query(F.data == "index")
+async def cb_index(call: CallbackQuery):
+    user_pets = [p[0] for p in get_pets(call.from_user.id)]
     all_pets = {}
     for chest in CHESTS.values():
         for name, rarity, _ in chest["pets"]: all_pets[name] = rarity
@@ -479,7 +482,6 @@ async def text_index(message: Message):
         for name, rarity in loc["huges"]: all_pets[name] = rarity
     grouped = {}
     for name, rarity in all_pets.items(): grouped.setdefault(rarity, []).append(name)
-        
     text = "📖 <b>Индекс петов</b>\n\n"
     for rarity in RARITY_ORDER:
         if rarity in grouped:
@@ -487,21 +489,25 @@ async def text_index(message: Message):
             text += f"\n{ball} <b>{rarity}</b>:\n"
             for name in sorted(grouped[rarity]):
                 text += f" {'✅' if name in user_pets else '❌'} {name}\n"
-    await message.answer(text, parse_mode="HTML")
+    await call.message.edit_text(text, reply_markup=main_menu(), parse_mode="HTML")
+    await call.answer()
 
-@dp.message(F.text.in_(["🌳 Дерево", "🏛 Плаза", "🧬 Трейты", "📜 Квесты", "🏆 Лидерборд", "🌐 Мультиплеер", "🐞 Ивент"]))
-async def text_stub(message: Message):
-    await message.answer(f"🚧 Раздел <b>{message.text}</b> скоро появится!", parse_mode="HTML")
+@dp.callback_query(F.data == "balance")
+async def cb_balance(call: CallbackQuery):
+    gems, current_loc = get_user(call.from_user.id)
+    loc_name = LOCATIONS[current_loc]["name"]
+    await call.message.edit_text(f"💰 <b>Профиль</b>\n\n💎 Гемы: <b>{gems}</b>\n📍 Локация: <b>{loc_name}</b>", reply_markup=main_menu(), parse_mode="HTML")
+    await call.answer()
 
+# --- АДМИНКА ---
 @dp.message(Command("admin"))
 async def cmd_admin(message: Message):
-    if message.from_user.id != ADMIN_ID:
-        return
+    if message.from_user.id != ADMIN_ID: return
     kb = InlineKeyboardBuilder()
     kb.button(text="💰 Выдать 10 000 💎", callback_data="admin_gems")
     kb.button(text="💖 Выдать Huge", callback_data="admin_huge")
     kb.adjust(1)
-    await message.answer("👑 <b>Админ-панель</b> (доступно только тебе)", reply_markup=kb.as_markup(), parse_mode="HTML")
+    await message.answer("👑 <b>Админ-панель</b>", reply_markup=kb.as_markup(), parse_mode="HTML")
 
 @dp.callback_query(F.data == "admin_gems")
 async def cb_admin_gems(call: CallbackQuery):
@@ -513,12 +519,11 @@ async def cb_admin_gems(call: CallbackQuery):
 async def cb_admin_huge(call: CallbackQuery):
     if call.from_user.id != ADMIN_ID: return
     add_pet(ADMIN_ID, "💖 Admin Huge", "Huge")
-    await call.answer("✅ Выдан Huge пет!", show_alert=True)
+    await call.answer("✅ Выдан Huge!", show_alert=True)
 
 async def main():
     db_init()
-    print("✅ База данных готова")
-    print("🤖 Бот запущен!")
+    print("✅ Бот запущен!")
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
