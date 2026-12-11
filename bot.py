@@ -20,13 +20,12 @@ dp = Dispatcher()
 DB_PATH = "pets.db"
 
 def db_init():
-    # УДАЛЯЕМ СТАРУЮ БАЗУ (чтобы убрать ошибки с мутациями)
+    # УДАЛЯЕМ СТАРУЮ БАЗУ, ЧТОБЫ НЕ БЫЛО ОШИБОК
     if os.path.exists(DB_PATH):
         os.remove(DB_PATH)
         
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
-    # Добавили last_daily для отслеживания ежедневной награды
     cur.execute("CREATE TABLE IF NOT EXISTS users (user_id INTEGER PRIMARY KEY, gems INTEGER DEFAULT 500, location TEXT DEFAULT 'loc_spawn', last_daily TEXT DEFAULT '')")
     cur.execute("CREATE TABLE IF NOT EXISTS pets (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, pet_name TEXT, rarity TEXT, UNIQUE(user_id, pet_name))")
     cur.execute("CREATE TABLE IF NOT EXISTS deck (user_id INTEGER, slot INTEGER, pet_name TEXT, rarity TEXT, PRIMARY KEY (user_id, slot))")
