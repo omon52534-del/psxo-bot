@@ -8,8 +8,7 @@ from aiogram.types import Message, CallbackQuery, ReplyKeyboardMarkup, KeyboardB
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 BOT_TOKEN = "9200160630:AAGUT1v9TTKM5d9naIC861MdZ8WInB2ecy0"
-bot = Bot(token=TOKEN)
-dp = Dispatcher()
+
 
 # ================= БАЗА ДАННЫХ =================
 DB_PATH = "ntd2.db"
